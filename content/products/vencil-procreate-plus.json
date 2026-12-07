@@ -1,0 +1,26 @@
+{
+  "name_en": "Vencil Procreate Plus",
+  "name_bn": "ভেনসিল প্রোক্রিয়েট প্লাস",
+  "brand": "vencil",
+  "category": "food-supplements",
+  "image": "/uploads/vencil-procreate-plus.webp",
+  "pack_shape": "box",
+  "pack_en": "30 capsules",
+  "pack_bn": "৩০টি ক্যাপসুল",
+  "composition": [
+    "Myo-inositol 600 mg",
+    "Folic acid 200 mcg",
+    "Melatonin 1 mg"
+  ],
+  "description_en": "Food supplement for women with myo-inositol, folic acid and melatonin. Folic acid contributes to maternal tissue growth during pregnancy, normal blood formation and the process of cell division.",
+  "description_bn": "মায়ো-ইনোসিটল, ফলিক অ্যাসিড ও মেলাটোনিনসমৃদ্ধ নারীদের ফুড সাপ্লিমেন্ট। ফলিক অ্যাসিড গর্ভাবস্থায় মাতৃ-টিস্যুর বৃদ্ধি, স্বাভাবিক রক্ত গঠন ও কোষ বিভাজনে ভূমিকা রাখে।",
+  "usage_en": "1 capsule a day, at night before going to bed. Ask your doctor before use, especially if you are pregnant, trying to conceive, breastfeeding or taking any medicine.",
+  "usage_bn": "প্রতিদিন রাতে ঘুমানোর আগে ১টি ক্যাপসুল। ব্যবহারের আগে চিকিৎসকের পরামর্শ নিন, বিশেষ করে গর্ভবতী হলে, সন্তান নেওয়ার চেষ্টা করলে, বুকের দুধ খাওয়ালে বা কোনো ওষুধ সেবন করলে।",
+  "origin_en": "",
+  "origin_bn": "",
+  "reg_no": "",
+  "mrp": null,
+  "featured": false,
+  "published": true,
+  "order": 13
+}

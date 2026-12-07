@@ -139,6 +139,7 @@ collections:
         fields:
           - { name: name, label: Company name (short), widget: string }
           - { name: legal_name, label: Full legal name, widget: string, required: false }
+          - { name: also_known, label: Other spellings of the name (commas between), widget: string, required: false }
           - { name: logo, label: Logo, widget: image, required: false, hint: "If empty, the company name is shown as text." }
           - { name: logo_with_name, label: Show the company name beside the logo, widget: boolean, default: false, required: false }
           - { name: icon, label: Browser tab icon, widget: image, required: false, hint: "A small square picture." }

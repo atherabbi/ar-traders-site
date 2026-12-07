@@ -1,0 +1,29 @@
+{
+  "name_en": "Vencil Hairstrong Shampoo",
+  "name_bn": "ভেনসিল হেয়ারস্ট্রং শ্যাম্পু",
+  "brand": "vencil",
+  "category": "dermocosmetics",
+  "image": "/uploads/vencil-hairstrong-shampoo.webp",
+  "pack_shape": "bottle",
+  "pack_en": "200 ml",
+  "pack_bn": "২০০ মি.লি.",
+  "composition": [
+    "Kopexil",
+    "Zinc",
+    "Cysteine",
+    "Cystine",
+    "Peppermint essential oil",
+    "Piroctone olamine"
+  ],
+  "description_en": "Strengthening shampoo for weak hair and hair that is falling out, for men and women. It nourishes the roots, improves the structure of the hair and regulates oiliness. Hypoallergenic composition, without parabens.",
+  "description_bn": "দুর্বল ও ঝরে পড়া চুলের জন্য মজবুতকারী শ্যাম্পু, নারী ও পুরুষ উভয়ের জন্য। এটি চুলের গোড়ায় পুষ্টি জোগায়, চুলের গঠন উন্নত করে এবং তৈলাক্ততা নিয়ন্ত্রণ করে। হাইপোঅ্যালার্জেনিক ও প্যারাবেনমুক্ত।",
+  "usage_en": "Apply a small amount to wet hair and massage gently. Suitable for daily use on all hair types.",
+  "usage_bn": "ভেজা চুলে অল্প পরিমাণে নিয়ে আলতোভাবে ম্যাসাজ করুন। সব ধরনের চুলে প্রতিদিন ব্যবহার করা যায়।",
+  "origin_en": "",
+  "origin_bn": "",
+  "reg_no": "",
+  "mrp": null,
+  "featured": false,
+  "published": true,
+  "order": 12
+}

@@ -77,6 +77,16 @@ const absAsset = (p) => (/^https?:/.test(p) ? p : SITE + (p.startsWith("/") ? p 
 const COMPANY = company.name || "Company name";
 const brandName = (p) => brandBy[p.brand]?.name || "";
 const originOf = (p, lang) => L(p, "origin", lang) || L(brandBy[p.brand], "country", lang);
+// "Brand · Country", without repeating the country when the brand name already contains it.
+const brandLine = (b, country) => [b?.name, b?.name && b.country_en && b.name.includes(b.country_en) ? "" : country].filter(Boolean).join(" · ");
+// The name people search for: brand + product ("Vencil Cream", "Beautyever P,Serum"). Long manufacturer names are left out.
+const searchName = (p, lang = "en") => {
+  const b = brandName(p), n = p.name_en || p.name_bn;
+  const en = b && b.length <= 20 && !n.toLowerCase().startsWith(b.toLowerCase()) ? `${b} ${n}` : n;
+  return lang === "bn" && p.name_bn && p.name_bn !== n ? `${p.name_bn} (${en})` : en;
+};
+// Other ways people write the company name (Settings → Company), used by search engines.
+const ALSO = String(company.also_known || "").split(",").map((x) => x.trim()).filter(Boolean);
 const clip = (s, n = 158) => { s = String(s).replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : s; };
 
 /* ---------- colours ---------- */
@@ -100,7 +110,7 @@ function themeCss() {
     bg, surface: "#ffffff", ink, muted: WHITE ? mix(ink, "#ffffff", 0.36) : mix(ink, bg, 0.3), line: mix(PRIMARY, "#ffffff", WHITE ? 0.87 : 0.8),
     primary: PRIMARY, "primary-ink": lum(PRIMARY) > 0.4 ? ink : "#ffffff", tint: mix(PRIMARY, "#ffffff", WHITE ? 0.955 : 0.86),
     label: ACCENT, "label-ink": labelInk, "label-rule": mix(ACCENT, labelInk, 0.35), danger: "#A32A2A",
-    "foot-bg": WHITE ? mix(PRIMARY, "#ffffff", 0.935) : ink, "foot-ink": WHITE ? ink : bg,
+    "foot-bg": mix(PRIMARY, "#12002B", 0.78), "foot-ink": "#F4ECFA",
   };
   const dark = {
     bg: dBg, surface: mix(PRIMARY, "#131C1E", 0.84), ink: mix(PRIMARY, "#ffffff", 0.9), muted: mix(PRIMARY, "#ffffff", 0.62),
@@ -147,7 +157,7 @@ const SHAPES = {
   jar: '<rect class="pk-cap" x="14" y="30" width="52" height="14" rx="3"/><rect class="pk-body" x="17" y="44" width="46" height="42" rx="8"/><rect class="pk-label" x="17" y="56" width="46" height="18"/>',
 };
 const visual = (p, lang, eager) => p.image
-  ? `<img src="${esc(asset(p.image))}" alt="${esc(brandName(p) + " " + L(p, "name", lang))}" width="480" height="480"${eager ? "" : ' loading="lazy"'}>`
+  ? `<img src="${esc(asset(p.image))}" alt="${esc([searchName(p, lang), L(p, "pack", lang)].filter(Boolean).join(", "))}" width="480" height="480"${eager ? "" : ' loading="lazy"'}>`
   : `<svg viewBox="0 0 80 92" aria-hidden="true">${SHAPES[p.pack_shape] || SHAPES.bottle}</svg>`;
 
 const card = (p, lang) => {
@@ -157,13 +167,44 @@ const card = (p, lang) => {
     on("show_mrp") && p.mrp ? `<span class="mrp">${money(p.mrp, lang)}</span>` : ""].join("");
   return `<a class="card cat-${p.category}" href="${u(lang, `/products/${p.slug}/`)}" data-cat="${p.category}" data-brand="${p.brand}" data-search="${esc(hay)}">
 <span class="card-vis">${catBy[p.category] ? `<span class="cat-tag">${esc(L(catBy[p.category], "name", lang))}</span>` : ""}${visual(p, lang)}</span>
-<span class="card-body"><span class="card-brand">${esc([brandName(p), originOf(p, lang)].filter(Boolean).join(" · "))}</span><span class="card-name">${esc(L(p, "name", lang))}</span><span class="card-pack">${esc(L(p, "pack", lang))}</span></span>
+<span class="card-body"><span class="card-brand">${esc(brandLine(brandBy[p.brand], originOf(p, lang)))}</span><span class="card-name">${esc(L(p, "name", lang))}</span><span class="card-pack">${esc(L(p, "pack", lang))}</span></span>
 ${strip ? `<span class="card-strip">${strip}</span>` : ""}</a>`;
 };
 const gridOf = (list, lang, id = "") => `<div class="grid"${id ? ` id="${id}"` : ""}>${list.map((p) => card(p, lang)).join("\n")}</div>`;
 const crumbs = (lang, items) => `<nav class="crumbs wrap" aria-label="Breadcrumb">${items.map((it, i) => (it.href ? `<a href="${it.href}">${esc(it.name)}</a>` : `<span>${esc(it.name)}</span>`) + (i < items.length - 1 ? '<span aria-hidden="true">/</span>' : "")).join("")}</nav>`;
 const crumbLd = (lang, items) => ({ "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: items.map((it, i) => ({ "@type": "ListItem", position: i + 1, name: it.name, item: it.abs })) });
-const inquiryHref = (lang, query = "") => u(lang, "/") + query + (on("pharmacies") && on("inquiry_form") ? "#pharmacies" : "#contact");
+const inquiryHref = (lang, query = "") => u(lang, "/contact/") + query;
+
+// Product page buttons: the inquiry form when it is shown, otherwise direct phone, WhatsApp and email links.
+const askButtons = (lang, p) => {
+  const name = L(p, "name", lang);
+  const text = encodeURIComponent(t(lang, "ask_text", { product: name }));
+  const links = [
+    company.whatsapp ? [`https://wa.me/${String(company.whatsapp).replace(/\D/g, "")}?text=${text}`, t(lang, "m_wa")] : null,
+    company.phone ? [`tel:${String(company.phone).replace(/[^\d+]/g, "")}`, t(lang, "m_call", { phone: company.phone })] : null,
+    !company.whatsapp && company.email ? [`mailto:${company.email}?subject=${encodeURIComponent(name)}&body=${text}`, t(lang, "m_mail")] : null,
+  ].filter(Boolean);
+  if (on("inquiry_form")) links.push([inquiryHref(lang, "?product=" + encodeURIComponent(name)), t(lang, "f_submit")]);
+  return links.map(([href, label], i) => `<a class="btn${i ? " btn-ghost" : ""}" href="${esc(href)}">${esc(label)}</a>`).join("");
+};
+
+const telHref = company.phone ? "tel:" + String(company.phone).replace(/[^\d+]/g, "") : "";
+const waHref = company.whatsapp ? "https://wa.me/" + String(company.whatsapp).replace(/\D/g, "") : "";
+const mapHref = company.address_en ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(company.address_en.replace(/\s*\(.*?\)/g, "")) : "";
+// Phone, WhatsApp, email and map buttons, for whichever details are filled in.
+const contactButtons = (lang) => [
+  telHref ? [telHref, t(lang, "m_call", { phone: company.phone })] : null,
+  waHref ? [waHref, t(lang, "whatsapp")] : null,
+  company.email ? ["mailto:" + company.email, t(lang, "email_us")] : null,
+  mapHref ? [mapHref, t(lang, "directions")] : null,
+].filter(Boolean).map(([href, label], i) => `<a class="btn${i ? " btn-ghost" : ""}" href="${esc(href)}">${esc(label)}</a>`).join("");
+const contactBand = (lang) => on("contact") ? `<section class="sec cta"><div class="wrap cta-in"><div><h2>${t(lang, "cta_h")}</h2><p>${t(lang, "cta_p")}</p></div><div class="ask">${contactButtons(lang)}</div></div></section>` : "";
+const countOf = (n, lang) => t(lang, n === 1 ? "count_one" : "count_many", { n: num(n, lang) });
+const liveBrands = brands.filter((b) => products.some((p) => p.brand === b.slug));
+const liveCats = categories.filter((c) => products.some((p) => p.category === c.slug));
+// A large link with product photos, used for categories and brands.
+const tile = (lang, href, title, sub, list) => `<a class="tile" href="${href}"><span class="tile-pics">${list.filter((p) => p.image).slice(0, 3).map((p) => `<img src="${esc(asset(p.image))}" alt="" width="160" height="160" loading="lazy">`).join("")}</span><span class="tile-text"><b>${esc(title)}</b><span>${esc(sub)}</span></span></a>`;
+const brandTiles = (lang) => `<div class="tiles">${liveBrands.map((b) => { const list = products.filter((p) => p.brand === b.slug); return tile(lang, u(lang, `/brands/${b.slug}/`), b.name, [L(b, "country", lang), countOf(list.length, lang)].filter(Boolean).join(" · "), list); }).join("")}</div>`;
 
 /* ---------- page frame ---------- */
 function layout(lang, page, r) {
@@ -178,14 +219,15 @@ function layout(lang, page, r) {
     [u(lang, "/") + "#check", "nav_check", on("check_pack")],
     [u(lang, "/") + "#doctors", "nav_doctors", on("doctors")],
     [u(lang, "/") + "#pharmacies", "nav_pharm", on("pharmacies")],
-    ["#contact", "nav_contact", on("contact")],
-  ].filter((n) => n[2]).map((n) => `<a href="${n[0]}">${t(lang, n[1])}</a>`).join("");
+    [u(lang, "/about/"), "nav_about", true],
+    [u(lang, "/contact/"), "nav_contact", on("contact")],
+  ].filter((n) => n[2]).map((n) => `<a href="${n[0]}"${n[0] === u(lang, page.path) ? ' aria-current="page"' : ""}>${t(lang, n[1])}</a>`).join("");
   const i18n = Object.fromEntries(["count_one", "count_many", "sending", "sent_ok", "sent_fail", "copy", "copied", "copy_fail"].map((k) => [k, UI[lang][k] ?? UI.en[k]]));
   const contact = [
     company.phone ? [t(lang, "hotline"), `<a href="tel:${esc(String(company.phone).replace(/[^\d+]/g, ""))}">${esc(company.phone)}</a>`] : null,
     company.whatsapp ? [t(lang, "whatsapp"), `<a href="https://wa.me/${String(company.whatsapp).replace(/\D/g, "")}" rel="noopener">${esc(company.whatsapp)}</a>`] : null,
     company.email ? [t(lang, "email"), `<a href="mailto:${esc(company.email)}">${esc(company.email)}</a>`] : null,
-    L(company, "address", lang) ? [t(lang, "address"), esc(L(company, "address", lang))] : null,
+    L(company, "address", lang) ? [t(lang, "address"), esc(L(company, "address", lang)) + (mapHref ? `<br><a href="${esc(mapHref)}" rel="noopener">${t(lang, "directions")}</a>` : "")] : null,
   ].filter(Boolean);
   const ld = (r.jsonld || []).map((o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, "\\u003c")}</script>`).join("\n");
 
@@ -196,7 +238,7 @@ function layout(lang, page, r) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
-${page.noindex || PREVIEW ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${canonical}">`}
+${page.noindex || PREVIEW ? '<meta name="robots" content="noindex">' : `<meta name="robots" content="max-image-preview:large">\n<link rel="canonical" href="${canonical}">`}
 ${alternates}
 <meta property="og:type" content="${r.ogType || "website"}">
 <meta property="og:site_name" content="${esc(COMPANY)}">
@@ -212,24 +254,30 @@ ${company.icon ? `<link rel="icon" href="${esc(asset(company.icon))}">` : `<link
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@500;600;700&family=Anek+Latin:wght@500;600;700&family=Hind+Siliguri:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="${BASE}/assets/style.css?v=${ASSET_V}">
+<meta name="theme-color" content="${PRIMARY}">
+<script>document.documentElement.className="js"</script>
 ${ld}
 </head>
 <body>
+<a class="skip" href="#main">${t(lang, "skip")}</a>
 ${on("notice_bar") && L(home, "notice", lang) ? `<div class="ribbon"><div class="wrap">${esc(L(home, "notice", lang))}</div></div>` : ""}
 <header class="top"><div class="wrap top-in">
 <a class="logo" href="${u(lang, "/")}">${company.logo ? `<img src="${esc(asset(company.logo))}" alt="${esc(COMPANY)}" height="48">${company.logo_with_name ? `<span>${esc(COMPANY)}</span>` : ""}` : `<span class="logo-mark" aria-hidden="true"></span>${esc(COMPANY)}`}</a>
-<nav class="nav" aria-label="Main">${nav}</nav>
+<button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav"><span aria-hidden="true"></span>${t(lang, "menu")}</button>
+<nav class="nav" id="nav" aria-label="Main">${nav}</nav>
 ${LANGS.length > 1 ? `<div class="lang">${["en", "bn"].filter((l) => LANGS.includes(l)).map((l) => `<a href="${u(l, page.noindex ? "/" : page.path)}" lang="${l}"${l === lang ? ' aria-current="true"' : ""}>${UI[l].lang_name}</a>`).join("")}</div>` : ""}
 </div></header>
-<main>
+<main id="main">
 ${r.body}
 </main>
 <footer class="foot" id="contact"><div class="wrap">
-${on("contact") ? `<div class="foot-in"><div><h2>${t(lang, "contact_h")}</h2>${L(company, "hours", lang) ? `<p style="opacity:.8;margin-top:6px">${esc(L(company, "hours", lang))}</p>` : ""}</div>
+${on("contact") ? `<div class="foot-in"><div><h2>${esc(COMPANY)}</h2><p class="foot-tag">${esc(L(home, "eyebrow", lang))}</p>${L(company, "hours", lang) ? `<p style="opacity:.8;margin-top:6px">${esc(L(company, "hours", lang))}</p>` : ""}</div>
 ${contact.map(([k, v]) => `<dl><dt>${k}</dt><dd>${v}</dd></dl>`).join("")}</div>` : ""}
+<nav class="foot-links" aria-label="${t(lang, "nav_products")}">${[[u(lang, "/products/"), t(lang, "view_all")], ...liveCats.map((c) => [u(lang, `/category/${c.slug}/`), L(c, "name", lang)]), ...liveBrands.map((b) => [u(lang, `/brands/${b.slug}/`), b.name]), [u(lang, "/about/"), t(lang, "nav_about")], [u(lang, "/contact/"), t(lang, "nav_contact")], [u(lang, "/privacy/"), t(lang, "privacy")]].map(([h, n]) => `<a href="${h}">${esc(n)}</a>`).join("")}</nav>
 <div class="disc">${on("disclaimer") && L(home, "disclaimer", lang) ? `<p>${esc(L(home, "disclaimer", lang))}</p>` : ""}
 <p>© ${new Date().getFullYear()} ${esc(String(company.legal_name || COMPANY).replace(/\.+$/, ""))}. ${t(lang, "rights")}</p></div>
 </div></footer>
+${on("contact") && (telHref || waHref) ? `<div class="callbar">${[telHref ? [telHref, t(lang, "call_now")] : null, waHref ? [waHref, t(lang, "whatsapp")] : company.email ? ["mailto:" + company.email, t(lang, "email_us")] : null].filter(Boolean).map(([h, n], i) => `<a class="btn${i ? " btn-ghost" : ""}" href="${esc(h)}">${n}</a>`).join("")}</div>` : ""}
 <script type="application/json" id="i18n">${JSON.stringify(i18n).replace(/</g, "\\u003c")}</script>
 <script src="${BASE}/assets/app.js?v=${ASSET_V}" defer></script>
 </body>
@@ -237,42 +285,103 @@ ${contact.map(([k, v]) => `<dl><dt>${k}</dt><dd>${v}</dd></dl>`).join("")}</div>
 `;
 }
 
+/* ---------- company portfolio blocks ---------- */
+const icon = (d) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICONS = {
+  globe: icon('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>'),
+  truck: icon('<path d="M2 6h12v10H2zM14 10h4l4 3v3h-8"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/>'),
+  doc: icon('<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>'),
+  phone: icon('<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/>'),
+  chat: icon('<path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/>'),
+  mail: icon('<path d="M3 5h18v14H3zM3 6l9 7 9-7"/>'),
+  pin: icon('<path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.800 7 11 7 11z"/><circle cx="12" cy="10" r="2.500"/>'),
+};
+// Counted from the catalogue, so the figures are always true.
+const facts = (lang) => {
+  const countries = new Set(products.map((p) => originOf(p, "en")).filter(Boolean)).size;
+  return `<dl class="facts">${[[products.length, "fact_products"], [liveBrands.length, "fact_brands"], [countries, "fact_countries"]].filter((x) => x[0]).map(([n, k]) => `<div><dt>${t(lang, k)}</dt><dd>${num(n, lang)}</dd></div>`).join("")}</dl>`;
+};
+const servicesBlock = (lang) => `<section class="sec" id="services"><div class="wrap">
+<div class="sec-head"><h2>${t(lang, "serv_h")}</h2></div>
+<div class="services">${[["globe", "serv1"], ["truck", "serv2"], ["doc", "serv3"]].map(([i, k]) => `<div>${ICONS[i]}<h3>${t(lang, k + "_h")}</h3><p>${t(lang, k + "_p")}</p></div>`).join("")}</div>
+</div></section>`;
+const faqBlock = (lang) => `<section class="sec soft" id="faq"><div class="wrap split">
+<div class="sec-head"><h2>${t(lang, "faq_h")}</h2></div>
+<div class="faq">${[1, 2, 3, 4].map((n) => `<details><summary>${t(lang, `faq${n}_q`)}</summary><p>${t(lang, `faq${n}_a`)}</p></details>`).join("")}</div>
+</div></section>`;
+
+function contactPage(lang) {
+  const items = [{ name: t(lang, "home"), href: u(lang, "/"), abs: abs(lang, "/") }, { name: t(lang, "nav_contact"), abs: abs(lang, "/contact/") }];
+  const rows = [
+    telHref ? ["phone", t(lang, "hotline"), `<a href="${telHref}">${esc(company.phone)}</a>`] : null,
+    waHref ? ["chat", t(lang, "whatsapp"), `<a href="${waHref}" rel="noopener">${esc(company.whatsapp)}</a>`] : null,
+    company.email ? ["mail", t(lang, "email"), `<a href="mailto:${esc(company.email)}">${esc(company.email)}</a>`] : null,
+    L(company, "address", lang) ? ["pin", t(lang, "address"), `${esc(L(company, "address", lang))}<br><a href="${esc(mapHref)}" rel="noopener">${t(lang, "directions")}</a>`] : null,
+  ].filter(Boolean);
+  return {
+    title: `${t(lang, "contact_us")} | ${COMPANY}, ${L(company, "city", lang)}`, desc: `${COMPANY}. ${t(lang, "cta_p")} ${L(company, "address", lang)}. ${company.phone || ""}`,
+    body: `${crumbs(lang, items)}<section class="sec" style="padding-top:20px"><div class="wrap">
+<div class="sec-head"><h1>${t(lang, "contact_us")}</h1><p>${t(lang, "cta_p")}</p></div>
+<div class="${on("inquiry_form") ? "split" : ""}"><ul class="reach">${rows.map(([i, k, v]) => `<li>${ICONS[i]}<div><span>${k}</span><div>${v}</div></div></li>`).join("")}</ul>
+${on("inquiry_form") ? form(lang) : ""}</div></div></section>`,
+    jsonld: [crumbLd(lang, items)],
+  };
+}
+
+function privacyPage(lang) {
+  const items = [{ name: t(lang, "home"), href: u(lang, "/"), abs: abs(lang, "/") }, { name: t(lang, "privacy"), abs: abs(lang, "/privacy/") }];
+  const how = inquiry.access_key ? "priv_mail" : "priv_wa";
+  return {
+    title: `${t(lang, "privacy")} | ${COMPANY}`, desc: t(lang, "priv_1"),
+    body: `${crumbs(lang, items)}<section class="sec" style="padding-top:20px"><div class="wrap prose"><h1>${t(lang, "privacy")}</h1>${["priv_1", how, "priv_2", "priv_3"].map((k) => `<p>${t(lang, k)}</p>`).join("")}${company.email ? `<p><a href="mailto:${esc(company.email)}">${esc(company.email)}</a></p>` : ""}</div></section>`,
+    jsonld: [crumbLd(lang, items)],
+  };
+}
+
 /* ---------- pages ---------- */
 function homePage(lang) {
   const featured = products.filter((p) => p.featured);
   const shown = (featured.length ? featured : products).slice(0, 8);
   const lab = home.label || {};
+  // Slider beside the headline: every product that has a photo, taking one from each brand in turn.
+  const photos = on("hero_label") ? [] : brands.flatMap((b) => products.filter((p) => p.image && p.brand === b.slug).map((p, i) => [i, p])).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
   const out = [];
 
-  out.push(`<section class="hero"><div class="wrap hero-in${on("hero_label") ? "" : " solo"}">
+  out.push(`<section class="hero"><div class="wrap hero-in${on("hero_label") || photos.length ? "" : " solo"}">
 <div class="hero-copy">
 ${L(home, "eyebrow", lang) ? `<span class="eyebrow">${esc(L(home, "eyebrow", lang))}</span>` : ""}
 <h1>${esc(L(home, "headline", lang) || COMPANY)}</h1>
 ${L(home, "intro", lang) ? `<p>${esc(L(home, "intro", lang))}</p>` : ""}
-${on("hero_search") ? `<form class="search" role="search" action="${u(lang, "/products/")}" method="get"><input type="search" name="q" placeholder="${t(lang, "search_ph")}" aria-label="${t(lang, "search_ph")}" autocomplete="off"><button class="btn" type="submit">${t(lang, "search_btn")}</button></form>` : ""}
-${on("doctors") || on("pharmacies") ? `<div class="hero-links">${on("doctors") ? `<a class="btn btn-ghost" href="#doctors">${t(lang, "hero_doc")}</a>` : ""}${on("pharmacies") ? `<a class="btn btn-ghost" href="#pharmacies">${t(lang, "hero_ph")}</a>` : ""}</div>` : ""}
+<div class="ask"><a class="btn" href="${u(lang, "/products/")}">${t(lang, "view_all")}</a><a class="btn btn-ghost" href="${u(lang, "/contact/")}">${t(lang, "contact_us")}</a></div>
+${facts(lang)}
 </div>
 ${on("hero_label") ? `<div class="label-wrap"><figure class="label" aria-label="Importer label">
 <div class="label-by"><span>Imported &amp; marketed by</span><strong>${esc(company.legal_name || COMPANY)}</strong><span>${esc(company.city_en || "Bangladesh")}</span></div>
 <dl>${[["Reg. no.", lab.reg_no], ["Batch", lab.batch], ["MFG", lab.mfg], ["EXP", lab.exp], ["Origin", lab.origin]].filter((x) => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
 <div class="label-mrp"><div>${lab.mrp ? `<small>MRP (INCL. VAT)</small><b>${money(lab.mrp, "en")}</b>` : ""}</div><div class="holo" aria-hidden="true"></div></div>
 </figure>${L(home, "label_caption", lang) ? `<p class="label-cap">${esc(L(home, "label_caption", lang))}</p>` : ""}</div>` : ""}
+${photos.length ? `<div class="stage" id="stage" role="group" aria-label="${t(lang, "featured_h")}"><div class="slides">${photos.map((p, i) => `<a class="slide" href="${u(lang, `/products/${p.slug}/`)}">${visual(p, lang, i < 2)}<span class="slide-cap"><b>${esc(L(p, "name", lang))}</b><span>${esc(brandLine(brandBy[p.brand], originOf(p, lang)))}</span></span></a>`).join("")}</div>
+<div class="slide-nav" hidden><button type="button" data-go="-1" aria-label="${t(lang, "prev")}">${icon('<path d="M15 5l-7 7 7 7"/>')}</button><span class="slide-n"></span><button type="button" data-go="1" aria-label="${t(lang, "next")}">${icon('<path d="M9 5l7 7-7 7"/>')}</button><button type="button" class="slide-pause" aria-pressed="false" aria-label="${t(lang, "pause")}">${icon('<path class="i-pause" d="M9 6v12M15 6v12"/><path class="i-play" d="M8 5l11 7-11 7z"/>')}</button></div></div>` : ""}
 </div></section>`);
 
-  if (on("check_pack") && (home.check_items || []).length) out.push(`<section class="sec" id="check"><div class="wrap">
-<div class="sec-head"><h2>${esc(L(home, "check_heading", lang))}</h2><p>${esc(L(home, "check_intro", lang))}</p></div>
-<div class="checks">${home.check_items.map((c) => `<div class="check"><h3>${esc(L(c, "title", lang))}</h3><p>${esc(L(c, "text", lang))}</p></div>`).join("")}</div>
-</div></section>`);
+  out.push(servicesBlock(lang));
 
-  if (on("brands") && brands.length) out.push(`<section class="sec band" id="brands"><div class="wrap">
-<div class="sec-head"><h2>${t(lang, "brands_h")}</h2></div>
-<div class="brands">${brands.map((b) => `<a class="brand-chip" href="${u(lang, `/brands/${b.slug}/`)}">${b.logo ? `<img src="${esc(asset(b.logo))}" alt="" height="28" loading="lazy">` : ""}<b>${esc(b.name)}</b><span>${esc(L(b, "country", lang))}</span></a>`).join("")}</div>
-</div></section>`);
-
-  if (on("featured_products") && shown.length) out.push(`<section class="sec" id="products"><div class="wrap">
-<div class="sec-head"><h2>${t(lang, "featured_h")}</h2>${HAS_PRICES ? `<p>${t(lang, "catalogue_mrp")}</p>` : ""}</div>
+  if (on("featured_products") && shown.length) out.push(`<section class="sec soft" id="products"><div class="wrap">
+<div class="head-row"><div class="sec-head"><h2>${t(lang, "featured_h")}</h2>${HAS_PRICES ? `<p>${t(lang, "catalogue_mrp")}</p>` : ""}</div>
+${on("hero_search") ? `<form class="search" role="search" action="${u(lang, "/products/")}" method="get"><input type="search" name="q" placeholder="${t(lang, "search_ph")}" aria-label="${t(lang, "search_ph")}" autocomplete="off"><button class="btn" type="submit">${t(lang, "search_btn")}</button></form>` : ""}</div>
+${liveCats.length > 1 ? `<div class="chips links">${liveCats.map((c) => `<a class="chip" href="${u(lang, `/category/${c.slug}/`)}">${esc(L(c, "name", lang))} <span>${num(products.filter((p) => p.category === c.slug).length, lang)}</span></a>`).join("")}</div>` : ""}
 ${gridOf(shown, lang)}
 <p class="more"><a class="btn" href="${u(lang, "/products/")}">${t(lang, "view_all")}</a></p>
+</div></section>`);
+
+  if (on("brands") && brands.length) out.push(`<section class="sec" id="brands"><div class="wrap">
+<div class="sec-head"><h2>${t(lang, "brands_h")}</h2></div>
+${brandTiles(lang)}
+</div></section>`);
+
+  if (on("check_pack") && (home.check_items || []).length) out.push(`<section class="sec" id="check" style="padding-top:0"><div class="wrap">
+<div class="sec-head"><h2>${esc(L(home, "check_heading", lang))}</h2><p>${esc(L(home, "check_intro", lang))}</p></div>
+<div class="checks">${home.check_items.map((c) => `<div class="check"><h3>${esc(L(c, "title", lang))}</h3><p>${esc(L(c, "text", lang))}</p></div>`).join("")}</div>
 </div></section>`);
 
   if (on("doctors")) out.push(`<section class="sec band" id="doctors"><div class="wrap">
@@ -290,16 +399,18 @@ ${(home.pharm_points || []).length ? `<ul class="ticks">${home.pharm_points.map(
 ${on("inquiry_form") ? form(lang) : ""}
 </div></section>`);
 
+  out.push(faqBlock(lang), contactBand(lang));
+
   const org = {
-    "@context": "https://schema.org", "@type": "Organization", name: COMPANY, legalName: company.legal_name || undefined, url: SITE + "/",
-    logo: company.logo ? absAsset(company.logo) : undefined, telephone: company.phone || undefined, email: company.email || undefined,
+    "@context": "https://schema.org", "@type": "Organization", "@id": SITE + "/#company", name: COMPANY, alternateName: ALSO.length ? ALSO : undefined, legalName: company.legal_name || undefined, url: SITE + "/",
+    logo: company.logo ? absAsset(company.logo) : undefined, telephone: company.phone ? String(company.phone).replace(/[^\d+]/g, "").replace(/^0/, "+880") : undefined, email: company.email || undefined,
     address: company.address_en ? { "@type": "PostalAddress", streetAddress: company.address_en, addressLocality: company.city_en || undefined, addressCountry: "BD" } : undefined,
   };
   const web = {
-    "@context": "https://schema.org", "@type": "WebSite", name: COMPANY, url: abs(lang, "/"), inLanguage: lang,
+    "@context": "https://schema.org", "@type": "WebSite", name: COMPANY, alternateName: ALSO.length ? ALSO : undefined, url: abs(lang, "/"), inLanguage: lang, publisher: { "@id": SITE + "/#company" },
     potentialAction: { "@type": "SearchAction", target: { "@type": "EntryPoint", urlTemplate: abs(lang, "/products/") + "?q={search_term_string}" }, "query-input": "required name=search_term_string" },
   };
-  return { title: `${COMPANY} | ${L(home, "eyebrow", lang) || L(home, "headline", lang)}`, desc: L(site, "meta_description", lang) || L(home, "intro", lang), body: out.join("\n"), jsonld: [org, web] };
+  return { title: `${COMPANY}${ALSO[0] ? ` (${ALSO[0]})` : ""} | ${L(home, "eyebrow", lang) || L(home, "headline", lang)}`, desc: L(site, "meta_description", lang) || L(home, "intro", lang), body: out.join("\n"), jsonld: [org, web] };
 }
 
 function form(lang) {
@@ -316,7 +427,7 @@ ${f("inqPhone", "f_phone", 'type="tel" inputmode="tel" placeholder="01XXXXXXXXX"
 <label class="full"><span>${t(lang, "f_msg")}</span><textarea id="inqMsg" data-l="${t(lang, "f_msg").replace(/\s*\(.*\)$/, "")}"></textarea></label>
 <input class="hp" type="checkbox" id="inqBot" tabindex="-1" autocomplete="off" aria-hidden="true">
 <p class="err full" id="inqErr" role="alert" hidden>${t(lang, "err")}</p>
-<div class="full"><button class="btn" type="submit">${t(lang, "f_submit")}</button></div>
+<div class="full"><button class="btn" type="submit">${t(lang, !inquiry.access_key && wa ? "wa_btn" : "f_submit")}</button></div>
 <p class="full" id="inqStatus" role="status" hidden></p>
 <div class="out full" id="inqOut" hidden><h3>${t(lang, "out_h")}</h3><p>${t(lang, "out_p")}</p><pre id="inqText"></pre>
 <div class="out-actions">${wa ? `<a class="btn" id="waBtn" href="https://wa.me/${wa}" target="_blank" rel="noopener">${t(lang, "wa_btn")}</a>` : ""}<button type="button" class="btn btn-ghost" id="copyBtn">${t(lang, "copy")}</button></div></div>
@@ -362,37 +473,60 @@ function productPage(lang, p) {
   const items = [{ name: t(lang, "home"), href: u(lang, "/"), abs: abs(lang, "/") }, { name: t(lang, "nav_products"), href: u(lang, "/products/"), abs: abs(lang, "/products/") }];
   if (c) items.push({ name: L(c, "name", lang), href: u(lang, `/category/${c.slug}/`), abs: abs(lang, `/category/${c.slug}/`) });
   items.push({ name, abs: abs(lang, `/products/${p.slug}/`) });
+  const full = searchName(p, lang), pack = L(p, "pack", lang), vars = { product: full, company: COMPANY, phone: company.phone, mrp: money(p.mrp || 0, lang), country: originOf(p, lang) };
+  const other = lang === "en" ? p.name_bn : searchName(p);
   const spec = [
     (p.composition || []).length ? [t(lang, "m_comp"), `<ul>${p.composition.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`] : null,
     L(p, "usage", lang) ? [t(lang, "m_use"), esc(L(p, "usage", lang))] : null,
+    other && other !== name ? [t(lang, "m_other"), `<span lang="${lang === "en" ? "bn" : "en"}">${esc(other)}</span>`] : null,
     L(p, "pack", lang) ? [t(lang, "m_pack"), esc(L(p, "pack", lang))] : null,
     originOf(p, lang) ? [t(lang, "m_origin"), esc(originOf(p, lang))] : null,
     on("show_reg_no") && p.reg_no ? [t(lang, "m_reg"), `<span class="mono">${esc(p.reg_no)}</span>`] : null,
     on("show_mrp") && p.mrp ? [t(lang, "m_mrp"), `<span class="price">${money(p.mrp, lang)}</span>`] : null,
   ].filter(Boolean);
-  const more = products.filter((x) => x.brand === p.brand && x.slug !== p.slug).slice(0, 4);
-  const full = [brandName(p), name].filter(Boolean).join(" ");
+  const sameBrand = products.filter((x) => x.brand === p.brand && x.slug !== p.slug).slice(0, 4);
+  const more = sameBrand.length ? sameBrand : products.filter((x) => x.category === p.category && x.slug !== p.slug).slice(0, 4);
   const ld = {
-    "@context": "https://schema.org", "@type": "Product", name, description: L(p, "description", lang) || undefined, url: abs(lang, `/products/${p.slug}/`),
+    "@context": "https://schema.org", "@type": "Product", name: searchName(p), alternateName: p.name_bn || undefined, size: pack || undefined, description: L(p, "description", lang) || undefined, url: abs(lang, `/products/${p.slug}/`),
     image: p.image ? absAsset(p.image) : undefined, brand: b ? { "@type": "Brand", name: b.name } : undefined, category: c ? L(c, "name", lang) : undefined,
     sku: p.reg_no || undefined, countryOfOrigin: originOf(p, "en") ? { "@type": "Country", name: originOf(p, "en") } : undefined,
     offers: on("show_mrp") && p.mrp ? { "@type": "Offer", price: String(p.mrp), priceCurrency: "BDT", availability: "https://schema.org/InStoreOnly", url: abs(lang, `/products/${p.slug}/`), seller: { "@type": "Organization", name: COMPANY } } : undefined,
   };
   return {
-    title: [`${name}${L(p, "pack", lang) ? ", " + L(p, "pack", lang) : ""}`, brandName(p), COMPANY].filter(Boolean).join(" | "),
-    desc: [L(p, "description", lang), (p.composition || []).length ? p.composition.slice(0, 3).join(", ") + "." : "", t(lang, "product_desc_tail", { company: COMPANY })].filter(Boolean).join(" "),
+    title: `${t(lang, "product_title", vars)} | ${COMPANY}`,
+    desc: [`${full}${pack ? ", " + pack : ""}${lang === "bn" ? "।" : "."}`, t(lang, "product_desc_tail", vars), L(p, "description", lang)].filter(Boolean).join(" "),
     image: p.image, ogType: "product",
     body: `${crumbs(lang, items)}<div class="wrap"><article class="product cat-${p.category}">
 <div class="product-vis">${c ? `<span class="cat-tag">${esc(L(c, "name", lang))}</span>` : ""}${visual(p, lang, true)}</div>
 <div class="product-body">
-<div>${b ? `<a class="card-brand" href="${u(lang, `/brands/${b.slug}/`)}">${esc([b.name, L(b, "country", lang)].filter(Boolean).join(" · "))}</a>` : ""}<h1>${esc(name)}</h1></div>
+<div>${b ? `<a class="card-brand" href="${u(lang, `/brands/${b.slug}/`)}">${esc(brandLine(b, L(b, "country", lang)))}</a>` : ""}<h1>${esc(name)}</h1></div>
 ${L(p, "description", lang) ? `<p class="lead">${esc(L(p, "description", lang))}</p>` : ""}
 <dl class="spec">${spec.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
 <p class="note">${t(lang, "m_buy")} ${t(lang, "imported_by", { company: esc(COMPANY) })}</p>
-<div><a class="btn" href="${inquiryHref(lang, "?product=" + encodeURIComponent(name))}">${t(lang, "m_ask")}</a></div>
+<div class="ask">${askButtons(lang, p)}</div>
 </div></article></div>
-${more.length ? `<section class="sec band"><div class="wrap"><div class="sec-head"><h2>${esc(t(lang, "more_from", { brand: brandName(p) }))}</h2></div>${gridOf(more, lang)}</div></section>` : ""}`,
+<section class="sec soft"><div class="wrap qa">
+<div><h2>${esc(t(lang, "price_q", vars))}</h2><p>${esc(t(lang, on("show_mrp") && p.mrp ? "price_mrp" : "price_a", vars))}</p></div>
+<div><h2>${esc(t(lang, "where_q", vars))}</h2><p>${esc(t(lang, "where_a", vars))}</p></div>
+</div></section>
+${more.length ? `<section class="sec band"><div class="wrap"><div class="sec-head"><h2>${esc(t(lang, "more_from", { brand: sameBrand.length ? brandName(p) : L(c, "name", lang) }))}</h2></div>${gridOf(more, lang)}</div></section>` : ""}`,
     jsonld: [ld, crumbLd(lang, items)],
+  };
+}
+
+function aboutPage(lang) {
+  const title = t(lang, "about_h", { company: COMPANY });
+  const items = [{ name: t(lang, "home"), href: u(lang, "/"), abs: abs(lang, "/") }, { name: t(lang, "nav_about"), abs: abs(lang, "/about/") }];
+  return {
+    title: `${title} | ${L(company, "city", lang)}`, desc: L(site, "meta_description", lang),
+    body: `${crumbs(lang, items)}<section class="sec" style="padding-top:20px"><div class="wrap split">
+<div class="product-body"><h1>${esc(title)}</h1></div>
+<div class="product-body"><p class="lead">${esc(L(home, "intro", lang))}</p><p>${t(lang, "about_buy")}</p>${ALSO.length ? `<p>${esc(t(lang, "also", { company: COMPANY, names: ALSO.join(", ") }))}</p>` : ""}${facts(lang)}</div>
+</div></section>
+${servicesBlock(lang).replace('class="sec"', 'class="sec soft"')}
+${on("brands") ? `<section class="sec"><div class="wrap"><div class="sec-head"><h2>${t(lang, "brands_h")}</h2></div>${brandTiles(lang)}</div></section>` : ""}
+${contactBand(lang)}`,
+    jsonld: [crumbLd(lang, items)],
   };
 }
 
@@ -401,13 +535,16 @@ const ALL_FILES = [...SETTINGS_FILES, ...products.map((p) => p._file), ...brands
 const pages = [
   { path: "/", files: ALL_FILES, render: homePage },
   { path: "/products/", files: ALL_FILES, render: cataloguePage },
-  ...products.map((p) => ({ path: `/products/${p.slug}/`, files: [p._file, brandBy[p.brand]?._file, catBy[p.category]?._file].filter(Boolean), render: (lang) => productPage(lang, p) })),
+  { path: "/about/", files: SETTINGS_FILES, render: aboutPage },
+  { path: "/contact/", files: SETTINGS_FILES, render: contactPage },
+  { path: "/privacy/", files: SETTINGS_FILES, render: privacyPage },
+  ...products.map((p) => ({ path: `/products/${p.slug}/`, images: p.image ? [p.image] : [], files: [p._file, brandBy[p.brand]?._file, catBy[p.category]?._file].filter(Boolean), render: (lang) => productPage(lang, p) })),
   ...brands.filter((b) => products.some((p) => p.brand === b.slug)).map((b) => ({
     path: `/brands/${b.slug}/`, files: [b._file, ...products.filter((p) => p.brand === b.slug).map((p) => p._file)],
     render: (lang) => {
       const items = [{ name: t(lang, "home"), href: u(lang, "/"), abs: abs(lang, "/") }, { name: t(lang, "nav_products"), href: u(lang, "/products/"), abs: abs(lang, "/products/") }, { name: b.name, abs: abs(lang, `/brands/${b.slug}/`) }];
       const vars = { brand: b.name, country: L(b, "country", lang), company: COMPANY };
-      return listPage(lang, t(lang, "brand_products", vars), L(b, "description", lang) || t(lang, "brand_desc", vars), products.filter((p) => p.brand === b.slug), items, L(b, "description", lang) || t(lang, "brand_desc", vars));
+      return listPage(lang, t(lang, "brand_products", vars), L(b, "description", lang) || t(lang, "brand_desc", vars), products.filter((p) => p.brand === b.slug), items, `${t(lang, "brand_desc", vars)} ${products.filter((p) => p.brand === b.slug).map((p) => L(p, "name", lang)).join(", ")}`);
     },
   })),
   ...categories.filter((c) => products.some((p) => p.category === c.slug)).map((c) => ({
@@ -415,7 +552,7 @@ const pages = [
     render: (lang) => {
       const items = [{ name: t(lang, "home"), href: u(lang, "/"), abs: abs(lang, "/") }, { name: t(lang, "nav_products"), href: u(lang, "/products/"), abs: abs(lang, "/products/") }, { name: L(c, "name", lang), abs: abs(lang, `/category/${c.slug}/`) }];
       const d = L(c, "description", lang) || t(lang, "cat_desc", { category: L(c, "name", lang), company: COMPANY });
-      return listPage(lang, L(c, "name", lang), d, products.filter((p) => p.category === c.slug), items, d);
+      return listPage(lang, t(lang, "cat_products", { category: L(c, "name", lang) }), d, products.filter((p) => p.category === c.slug), items, d);
     },
   })),
 ];
@@ -447,11 +584,11 @@ write("404.html", layout(defLang, nf, {
 
 // sitemap.xml: every page in every language, rebuilt on every change
 const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
 ${pages.flatMap((page) => LANGS.map((lang) => {
   const lm = lastmod(page.files);
   const alts = LANGS.length > 1 ? LANGS.map((l) => `\n    <xhtml:link rel="alternate" hreflang="${l}" href="${abs(l, page.path)}"/>`).join("") + `\n    <xhtml:link rel="alternate" hreflang="x-default" href="${abs(defLang, page.path)}"/>` : "";
-  return `  <url>\n    <loc>${abs(lang, page.path)}</loc>${lm ? `\n    <lastmod>${lm}</lastmod>` : ""}${alts}\n  </url>`;
+  return `  <url>\n    <loc>${abs(lang, page.path)}</loc>${lm ? `\n    <lastmod>${lm}</lastmod>` : ""}${alts}${(page.images || []).map((i) => `\n    <image:image><image:loc>${esc(absAsset(i))}</image:loc></image:image>`).join("")}\n  </url>`;
 })).join("\n")}
 </urlset>
 `;

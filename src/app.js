@@ -7,6 +7,46 @@
   function $(id) { return document.getElementById(id); }
   function num(n) { try { return n.toLocaleString(lang === "bn" ? "bn-BD" : "en-US"); } catch (e) { return String(n); } }
 
+  /* ---- menu on phones ---- */
+  var menu = document.querySelector(".menu-btn");
+  if (menu) menu.addEventListener("click", function () {
+    menu.setAttribute("aria-expanded", String(document.documentElement.classList.toggle("menu-open")));
+  });
+
+  /* ---- product slider on the home page ---- */
+  var stage = $("stage"), track = stage && stage.querySelector(".slides");
+  if (track && track.children.length > 1) {
+    var total = track.children.length, calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var pauseBtn = stage.querySelector(".slide-pause"), paused = calm, hold = false, timer, settle;
+    // A copy of the first slide at the end lets the last one move on to the first without rewinding.
+    var copy = track.children[0].cloneNode(true);
+    copy.setAttribute("aria-hidden", "true"); copy.tabIndex = -1; track.appendChild(copy);
+    var at = function () { return Math.round(track.scrollLeft / track.clientWidth); };
+    var jump = function (i, smooth) { track.scrollTo({ left: i * track.clientWidth, behavior: smooth && !calm ? "smooth" : "instant" }); };
+    var label = function () { stage.querySelector(".slide-n").textContent = num(at() % total + 1) + " / " + num(total); };
+    var go = function (step) {
+      var i = at();
+      if (i >= total) { i = 0; jump(0); }
+      if (i + step < 0) { i = total; jump(total); }
+      jump(i + step, true);
+    };
+    var plan = function () { clearInterval(timer); if (!paused) timer = setInterval(function () { if (!hold && !document.hidden) go(1); }, 3500); };
+    var showPause = function () { pauseBtn.setAttribute("aria-pressed", String(paused)); };
+    track.addEventListener("scroll", function () {
+      label(); clearTimeout(settle);
+      settle = setTimeout(function () { if (at() >= total) jump(0); }, 160);
+    }, { passive: true });
+    stage.querySelectorAll("[data-go]").forEach(function (b) { b.addEventListener("click", function () { go(Number(b.getAttribute("data-go"))); plan(); }); });
+    pauseBtn.addEventListener("click", function () { paused = !paused; showPause(); plan(); });
+    stage.addEventListener("pointerenter", function (e) { if (e.pointerType === "mouse") hold = true; });
+    stage.addEventListener("pointerleave", function () { hold = false; });
+    track.addEventListener("touchstart", plan, { passive: true });
+    track.addEventListener("focusin", function () { hold = true; });
+    track.addEventListener("focusout", function () { hold = false; });
+    stage.querySelector(".slide-nav").hidden = false;
+    showPause(); label(); plan();
+  }
+
   /* ---- catalogue ---- */
   var grid = $("grid"), q = $("q");
   if (grid && q) {
@@ -68,7 +108,7 @@
       err.hidden = !!ok; status.hidden = true;
       if (!ok) { out.hidden = true; return; }
       var text = compose();
-      if (!key) { showOut(text); return; }
+      if (!key) { showOut(text); if (wa) window.open("https://wa.me/" + wa + "?text=" + encodeURIComponent(text), "_blank", "noopener"); return; }
       var btn = form.querySelector("button[type=submit]"), label = btn.textContent;
       btn.disabled = true; btn.textContent = M.sending; out.hidden = true;
       var done = function (success) {
